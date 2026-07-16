@@ -21,7 +21,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
       -ldflags="-s -w -X main.version=${VERSION} -X main.revision=${COMMIT} -X main.buildTime=${BUILD_DATE}" \
       -o /out/relayctl ./cmd/server
 
-FROM alpine:3.21
+FROM alpine:3.24
 
 ARG VERSION=dev
 ARG COMMIT=unknown
