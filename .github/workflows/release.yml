@@ -17,7 +17,7 @@ jobs:
     name: Verify release contract
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Match tag, VERSION, changelog, and release notes
         shell: bash
         run: |
@@ -34,7 +34,7 @@ jobs:
           -v "$PWD:/repo:ro" -w /repo
           zricethezav/gitleaks:v8.30.1
           dir --redact --no-banner --no-color .
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache-dependency-path: go.sum
@@ -46,7 +46,7 @@ jobs:
       - name: Test connector example
         working-directory: examples/webhook-connector
         run: go test ./...
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -77,10 +77,10 @@ jobs:
             goarch: amd64
             archive: zip
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache-dependency-path: go.sum
@@ -108,7 +108,7 @@ jobs:
           else
             tar -C stage -czf "release/${package}.tar.gz" "${package}"
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: binary-${{ matrix.goos }}-${{ matrix.goarch }}
           path: release/*
@@ -120,8 +120,8 @@ jobs:
     needs: verify
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -141,7 +141,7 @@ jobs:
           cp docs/deployment.md docs/deployment.zh-CN.md "stage/${package}/docs/"
           tar -C stage -czf "release/${package}.tar.gz" "${package}"
           (cd stage && zip -9 -r "../release/${package}.zip" "${package}")
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: web-assets
           path: release/*
@@ -166,16 +166,16 @@ jobs:
             image: relayctl-web
             dockerfile: deploy/web/Dockerfile
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-qemu-action@v3
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - uses: actions/checkout@v7
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           images: ghcr.io/sen62455/${{ matrix.image }}
           tags: |
@@ -189,7 +189,7 @@ jobs:
         run: |
           echo "version=$(tr -d '[:space:]' < VERSION)" >> "$GITHUB_OUTPUT"
           echo "build_time=$(git show -s --format=%cI "${GITHUB_SHA}")" >> "$GITHUB_OUTPUT"
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@v7
         with:
           context: .
           file: ${{ matrix.dockerfile }}
@@ -213,13 +213,13 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           pattern: binary-*
           path: release
           merge-multiple: true
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: web-assets
           path: release
