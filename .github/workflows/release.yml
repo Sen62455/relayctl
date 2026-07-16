@@ -1,0 +1,241 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify release contract
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Match tag, VERSION, changelog, and release notes
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(tr -d '[:space:]' < VERSION)"
+          test "${GITHUB_REF_NAME}" = "v${version}"
+          [[ "${version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.-]+)?$ ]]
+          test -f "docs/release-notes/${GITHUB_REF_NAME}.md"
+          grep -Fq "## [${version}]" CHANGELOG.md
+      - name: Scan the release tree with Gitleaks
+        run: >-
+          docker run --rm --network none --read-only --cap-drop ALL
+          --security-opt no-new-privileges
+          -v "$PWD:/repo:ro" -w /repo
+          zricethezav/gitleaks:v8.30.1
+          dir --redact --no-banner --no-color .
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - run: go test ./...
+      - run: go vet ./...
+      - name: Test Go SDK
+        working-directory: sdk/go/relayctl
+        run: go test ./...
+      - name: Test connector example
+        working-directory: examples/webhook-connector
+        run: go test ./...
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build frontend
+        working-directory: web
+        run: |
+          npm ci
+          npm run typecheck
+          npm run lint
+          npm run build
+
+  binaries:
+    name: ${{ matrix.goos }}-${{ matrix.goarch }} binary
+    needs: verify
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goos: linux
+            goarch: amd64
+            archive: tar.gz
+          - goos: linux
+            goarch: arm64
+            archive: tar.gz
+          - goos: windows
+            goarch: amd64
+            archive: zip
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Build and package
+        shell: bash
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          ARCHIVE: ${{ matrix.archive }}
+        run: |
+          set -euo pipefail
+          version="$(tr -d '[:space:]' < VERSION)"
+          build_time="$(git show -s --format=%cI "${GITHUB_SHA}")"
+          package="relayctl_${version}_${GOOS}_${GOARCH}"
+          mkdir -p "stage/${package}/docs" release
+          binary="relayctl"
+          if [[ "${GOOS}" == "windows" ]]; then binary="relayctl.exe"; fi
+          CGO_ENABLED=0 go build -trimpath \
+            -ldflags "-s -w -X main.version=${version} -X main.revision=${GITHUB_SHA} -X main.buildTime=${build_time}" \
+            -o "stage/${package}/${binary}" ./cmd/server
+          cp LICENSE README.md CHANGELOG.md "stage/${package}/"
+          cp docs/deployment.md docs/deployment.zh-CN.md "stage/${package}/docs/"
+          if [[ "${ARCHIVE}" == "zip" ]]; then
+            (cd stage && zip -9 -r "../release/${package}.zip" "${package}")
+          else
+            tar -C stage -czf "release/${package}.tar.gz" "${package}"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: binary-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: release/*
+          if-no-files-found: error
+          retention-days: 7
+
+  web:
+    name: Web assets
+    needs: verify
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build and package
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(tr -d '[:space:]' < VERSION)"
+          npm ci --prefix web
+          npm run build --prefix web
+          package="relayctl_web_${version}"
+          mkdir -p "stage/${package}/dist" "stage/${package}/docs" release
+          cp -R web/dist/. "stage/${package}/dist/"
+          cp deploy/web/nginx.conf "stage/${package}/nginx.docker-reference.conf"
+          cp LICENSE "stage/${package}/"
+          cp docs/deployment.md docs/deployment.zh-CN.md "stage/${package}/docs/"
+          tar -C stage -czf "release/${package}.tar.gz" "${package}"
+          (cd stage && zip -9 -r "../release/${package}.zip" "${package}")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-assets
+          path: release/*
+          if-no-files-found: error
+          retention-days: 7
+
+  images:
+    name: GHCR ${{ matrix.component }} image
+    needs: verify
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - component: api
+            image: relayctl-api
+            dockerfile: deploy/Dockerfile
+          - component: web
+            image: relayctl-web
+            dockerfile: deploy/web/Dockerfile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/sen62455/${{ matrix.image }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{major}}
+            type=raw,value=latest,enable=${{ !contains(github.ref_name, '-') }}
+      - name: Compute build metadata
+        id: build
+        shell: bash
+        run: |
+          echo "version=$(tr -d '[:space:]' < VERSION)" >> "$GITHUB_OUTPUT"
+          echo "build_time=$(git show -s --format=%cI "${GITHUB_SHA}")" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            VERSION=${{ steps.build.outputs.version }}
+            COMMIT=${{ github.sha }}
+            BUILD_DATE=${{ steps.build.outputs.build_time }}
+          cache-from: type=gha,scope=release-${{ matrix.component }}
+          cache-to: type=gha,mode=max,scope=release-${{ matrix.component }}
+          provenance: mode=max
+          sbom: true
+
+  github-release:
+    name: GitHub Release
+    needs: [binaries, web]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: binary-*
+          path: release
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-assets
+          path: release
+      - name: Generate checksums and publish release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          version="$(tr -d '[:space:]' < VERSION)"
+          notes="docs/release-notes/${GITHUB_REF_NAME}.md"
+          (cd release && find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%f\n' | sort | xargs sha256sum > SHA256SUMS)
+          release_flags=()
+          if [[ "${version}" == *-* ]]; then release_flags+=(--prerelease); fi
+          gh release create "${GITHUB_REF_NAME}" release/* \
+            --verify-tag \
+            --title "RelayCtl ${GITHUB_REF_NAME}" \
+            --notes-file "${notes}" \
+            "${release_flags[@]}"

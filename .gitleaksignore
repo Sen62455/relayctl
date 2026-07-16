@@ -1,0 +1,16 @@
+# Reviewed v1.0.0 false positives: public repository identifiers,
+# deterministic test fixtures, and non-secret UI field identifiers.
+# Re-review a finding instead of copying an entry when line numbers change.
+.env.example:generic-api-key:27
+.env.example:generic-api-key:59
+.github/workflows/ci.yml:generic-api-key:122
+cmd/server/main.go:generic-api-key:126
+docs/deployment.md:generic-api-key:76
+docs/deployment.zh-CN.md:generic-api-key:83
+internal/store/postgres_security_integration_test.go:generic-api-key:130
+internal/store/postgres_security_integration_test.go:generic-api-key:232
+web/e2e/management.spec.ts:generic-api-key:188
+web/e2e/management.spec.ts:generic-api-key:272
+web/src/pages/ReliabilityPage.tsx:generic-api-key:209
+web/src/pages/ResourcesPage.tsx:generic-api-key:218
+web/src/pages/ResourcesPage.tsx:generic-api-key:219

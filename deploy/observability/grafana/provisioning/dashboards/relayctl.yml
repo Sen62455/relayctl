@@ -1,0 +1,13 @@
+apiVersion: 1
+
+providers:
+  - name: RelayCtl
+    orgId: 1
+    folder: RelayCtl
+    folderUid: relayctl
+    type: file
+    disableDeletion: true
+    editable: false
+    updateIntervalSeconds: 30
+    options:
+      path: /var/lib/grafana/dashboards

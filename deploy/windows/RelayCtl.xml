@@ -1,0 +1,71 @@
+<service>
+  <id>RelayCtl</id>
+  <name>RelayCtl API</name>
+  <description>RelayCtl monitoring, governance, and management API.</description>
+
+  <executable>%BASE%\relayctl.exe</executable>
+  <workingdirectory>%BASE%</workingdirectory>
+  <stoptimeout>120 sec</stoptimeout>
+
+  <env name="APIM_STORE" value="postgres" />
+  <env name="APIM_ADDRESS" value="127.0.0.1:8080" />
+  <env name="APIM_ALLOW_REMOTE" value="__APIM_ALLOW_REMOTE__" />
+  <env name="APIM_DATABASE_URL" value="__APIM_DATABASE_URL__" />
+  <env name="APIM_MASTER_KEY" value="__APIM_MASTER_KEY__" />
+  <env name="APIM_ALLOWED_ORIGINS" value="__APIM_ALLOWED_ORIGINS__" />
+  <env name="APIM_TRUSTED_PROXY_CIDRS" value="__APIM_TRUSTED_PROXY_CIDRS__" />
+  <env name="APIM_BOOTSTRAP_ADMIN_USERNAME" value="__APIM_BOOTSTRAP_ADMIN_USERNAME__" />
+  <env name="APIM_BOOTSTRAP_ADMIN_PASSWORD" value="__APIM_BOOTSTRAP_ADMIN_PASSWORD__" />
+  <env name="APIM_SESSION_SECURE" value="__APIM_SESSION_SECURE__" />
+  <env name="APIM_SESSION_TTL" value="168h" />
+  <env name="APIM_SESSION_IDLE_TTL" value="12h" />
+  <env name="APIM_SCHEDULER_ENABLED" value="true" />
+  <env name="APIM_ALERTS_ENABLED" value="true" />
+  <env name="APIM_MANAGEMENT_WORKER_ENABLED" value="true" />
+  <env name="APIM_GOVERNANCE_WORKER_ENABLED" value="true" />
+  <env name="APIM_METRICS_ENABLED" value="true" />
+  <env name="APIM_METRICS_ALLOW_REMOTE" value="__APIM_METRICS_ALLOW_REMOTE__" />
+  <env name="APIM_ENVIRONMENT" value="production" />
+  <env name="APIM_OTEL_EXPORTER_OTLP_ENDPOINT" value="__APIM_OTEL_EXPORTER_OTLP_ENDPOINT__" />
+  <env name="APIM_OTEL_EXPORTER_OTLP_HEADERS" value="__APIM_OTEL_EXPORTER_OTLP_HEADERS__" />
+  <env name="APIM_OTEL_EXPORTER_OTLP_INSECURE" value="__APIM_OTEL_EXPORTER_OTLP_INSECURE__" />
+  <env name="APIM_OTEL_TRACE_SAMPLE_RATIO" value="__APIM_OTEL_TRACE_SAMPLE_RATIO__" />
+  <env name="APIM_SERVICE_NAME" value="relayctl" />
+  <env name="APIM_UPGRADE_CHECK_ENABLED" value="__APIM_UPGRADE_CHECK_ENABLED__" />
+  <env name="APIM_RELEASE_REPOSITORY" value="__APIM_RELEASE_REPOSITORY__" />
+  <env name="APIM_MAINTENANCE_ENABLED" value="true" />
+  <env name="APIM_BACKUP_ENABLED" value="__APIM_BACKUP_ENABLED__" />
+  <env name="APIM_BACKUP_DATABASE_URL" value="__APIM_BACKUP_DATABASE_URL__" />
+  <env name="APIM_BACKUP_VERIFY_DATABASE_URL" value="__APIM_BACKUP_VERIFY_DATABASE_URL__" />
+  <env name="APIM_BACKUP_RESTORE_ROLE" value="__APIM_BACKUP_RESTORE_ROLE__" />
+  <env name="APIM_BACKUP_DIR" value="__APIM_BACKUP_DIR__" />
+  <env name="APIM_BACKUP_INTERVAL" value="24h" />
+  <env name="APIM_BACKUP_RETENTION_DAYS" value="14" />
+  <env name="APIM_BACKUP_MINIMUM_COUNT" value="7" />
+  <env name="APIM_RESTORE_DRILL_ENABLED" value="true" />
+  <env name="APIM_RESTORE_DRILL_INTERVAL" value="168h" />
+  <env name="APIM_RESTORE_REPORT_RETENTION_DAYS" value="90" />
+  <env name="APIM_PG_DUMP_PATH" value="__APIM_PG_DUMP_PATH__" />
+  <env name="APIM_PG_RESTORE_PATH" value="__APIM_PG_RESTORE_PATH__" />
+  <env name="APIM_PSQL_PATH" value="__APIM_PSQL_PATH__" />
+  <env name="APIM_CREATEDB_PATH" value="__APIM_CREATEDB_PATH__" />
+  <env name="APIM_DROPDB_PATH" value="__APIM_DROPDB_PATH__" />
+
+  <serviceaccount>
+    <username>NT AUTHORITY\LocalService</username>
+  </serviceaccount>
+
+  <onfailure action="restart" delay="10 sec" />
+  <onfailure action="restart" delay="30 sec" />
+  <resetfailure>1 hour</resetfailure>
+
+  <logpath>__APIM_LOG_DIR__</logpath>
+  <log mode="roll-by-size-time">
+    <sizeThreshold>10240</sizeThreshold>
+    <pattern>yyyyMMdd</pattern>
+    <autoRollAtTime>00:00:00</autoRollAtTime>
+    <zipOlderThanNumDays>7</zipOlderThanNumDays>
+    <zipDateFormat>yyyyMMdd</zipDateFormat>
+    <keepFiles>30</keepFiles>
+  </log>
+</service>

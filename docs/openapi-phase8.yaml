@@ -1,0 +1,361 @@
+openapi: 3.1.0
+info:
+  title: RelayCtl Integration API
+  version: 1.0.0
+  license:
+    name: Apache-2.0
+    identifier: Apache-2.0
+  description: >-
+    Phase 8 contract for inbound third-party events and outbound RelayCtl
+    notification webhooks. API client tokens and webhook secrets must never be
+    placed in URLs, payload attributes, logs, or tracing baggage.
+servers:
+  - url: /
+    description: The RelayCtl deployment serving this contract.
+tags:
+  - name: Integrations
+    description: Least-privilege API client endpoints for third-party connectors.
+paths:
+  /api/v1/integrations/events:
+    post:
+      operationId: publishIntegrationEvents
+      tags: [Integrations]
+      summary: Publish normalized third-party events
+      description: >-
+        Validates the batch atomically. A valid request returns an accepted or
+        duplicate result for every item in request order. Idempotency keys are
+        scoped to the authenticated API client.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PublishEventsRequest'
+      responses:
+        '202':
+          description: The complete batch was accepted or deduplicated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublishEventsResponse'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+webhooks:
+  relayCtlNotificationV1:
+    post:
+      operationId: receiveRelayCtlNotificationV1
+      summary: Receive a RelayCtl notification webhook
+      security: []
+      description: >-
+        Verify X-RelayCtl-Signature over the exact raw request body before JSON
+        decoding. Persist X-RelayCtl-Delivery as an idempotency key. RelayCtl
+        treats any 2xx response as successful delivery.
+      parameters:
+        - name: X-RelayCtl-Webhook-Version
+          in: header
+          required: true
+          schema:
+            type: string
+            const: '1'
+        - name: X-RelayCtl-Delivery
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 1
+        - name: X-RelayCtl-Timestamp
+          in: header
+          required: true
+          description: Must equal generatedAt in the signed request payload.
+          schema:
+            type: string
+            format: date-time
+        - name: X-RelayCtl-Signature
+          in: header
+          required: false
+          description: >-
+            Required when the channel has a secret. Value is sha256= followed
+            by lowercase hex HMAC-SHA256(secret, raw request body).
+          schema:
+            type: string
+            pattern: '^sha256=[0-9a-f]{64}$'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebhookEnvelopeV1'
+      responses:
+        '204':
+          description: The receiver durably accepted the delivery.
+        '400':
+          description: Unsupported version or malformed payload.
+        '401':
+          description: Missing or invalid signature.
+        '503':
+          description: Temporary receiver failure; RelayCtl may retry.
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: RelayCtl API client token
+      description: Requires the integrations.publish permission.
+  schemas:
+    PublishEventsRequest:
+      type: object
+      additionalProperties: false
+      x-relayctl-maxEncodedBytes: 1048576
+      description: >-
+        The exact UTF-8 encoded JSON request body must not exceed 1,048,576
+        bytes. Per-event and per-attributes limits are local bounds; a batch is
+        valid only when it also satisfies this whole-request limit.
+      required: [events]
+      properties:
+        events:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/IntegrationEvent'
+    IntegrationEvent:
+      type: object
+      additionalProperties: false
+      description: >-
+        Field limits apply to each event. They do not reserve the maximum field
+        or attributes size for every item in a batch; the containing request's
+        1,048,576-byte encoded limit also applies.
+      required:
+        - idempotencyKey
+        - type
+        - occurredAt
+        - severity
+        - title
+        - summary
+        - attributes
+      properties:
+        idempotencyKey:
+          type: string
+          minLength: 1
+          maxLength: 128
+          x-relayctl-maxBytes: 128
+          description: >-
+            Opaque key assigned permanently to one logical event. Must have no
+            surrounding whitespace, be unique within the request, and contain
+            at most 128 bytes when UTF-8 encoded.
+        type:
+          type: string
+          minLength: 1
+          maxLength: 100
+          x-relayctl-maxBytes: 100
+          description: >-
+            Stable namespaced event type, for example vendor.account.unavailable.
+            It may contain at most 100 bytes when UTF-8 encoded.
+        occurredAt:
+          type: string
+          format: date-time
+        severity:
+          type: string
+          enum: [info, warning, critical]
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+          x-relayctl-maxBytes: 200
+          description: May contain at most 200 bytes when UTF-8 encoded.
+        summary:
+          type: string
+          maxLength: 2000
+          x-relayctl-maxBytes: 2000
+          description: May contain at most 2,000 bytes when UTF-8 encoded.
+        attributes:
+          type: object
+          additionalProperties: true
+          x-relayctl-maxEncodedBytes: 16384
+          description: >-
+            Bounded safe metadata, at most 16,384 bytes when this object is JSON
+            encoded. The whole-request encoded limit still takes precedence.
+            Credentials and raw payloads are forbidden.
+    PublishEventsResponse:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          $ref: '#/components/schemas/PublishEventsResult'
+    PublishEventsResult:
+      type: object
+      additionalProperties: false
+      required: [accepted, duplicates, results]
+      properties:
+        accepted:
+          type: integer
+          minimum: 0
+        duplicates:
+          type: integer
+          minimum: 0
+        results:
+          type: array
+          minItems: 1
+          maxItems: 100
+          description: One result per request item, in request order.
+          items:
+            $ref: '#/components/schemas/EventResult'
+    EventResult:
+      type: object
+      additionalProperties: false
+      required: [idempotencyKey, status]
+      properties:
+        idempotencyKey:
+          type: string
+        status:
+          type: string
+          enum: [accepted, duplicate]
+    WebhookEnvelopeV1:
+      type: object
+      additionalProperties: true
+      required: [schemaVersion, eventType, generatedAt]
+      allOf:
+        - if:
+            required: [eventType]
+            properties:
+              eventType: {const: test}
+          then:
+            required: [test]
+            properties:
+              test: {const: true}
+            not:
+              required: [incident]
+              properties:
+                incident: {}
+          else:
+            required: [incident]
+            properties:
+              incident: {}
+              test: {const: false}
+      properties:
+        schemaVersion:
+          type: integer
+          const: 1
+        eventType:
+          type: string
+          enum: [opened, acknowledged, silenced, resolved, automation_failed, test]
+        generatedAt:
+          type: string
+          format: date-time
+        incident:
+          $ref: '#/components/schemas/AlertIncident'
+        test:
+          type: boolean
+          default: false
+    AlertIncident:
+      type: object
+      additionalProperties: true
+      required:
+        - id
+        - ruleId
+        - ruleName
+        - ruleType
+        - severity
+        - status
+        - title
+        - detail
+        - value
+        - threshold
+        - context
+        - firstTriggeredAt
+        - lastTriggeredAt
+        - occurrenceCount
+        - updatedAt
+      properties:
+        id: {type: string}
+        ruleId: {type: string}
+        ruleName: {type: string}
+        ruleType: {type: string}
+        severity:
+          type: string
+          enum: [info, warning, critical]
+        status:
+          type: string
+          enum: [open, acknowledged, silenced, resolved]
+        title: {type: string}
+        detail: {type: string}
+        instanceId: {type: string}
+        instanceName: {type: string}
+        resourceKind: {type: string}
+        value: {type: number}
+        threshold: {type: number}
+        context:
+          type: object
+          additionalProperties: true
+        firstTriggeredAt: {type: string, format: date-time}
+        lastTriggeredAt: {type: string, format: date-time}
+        occurrenceCount: {type: integer, minimum: 1}
+        acknowledgedAt: {type: string, format: date-time}
+        acknowledgedBy: {type: string}
+        silencedUntil: {type: string, format: date-time}
+        silencedBy: {type: string}
+        resolvedAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+    ErrorEnvelope:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message]
+          properties:
+            code: {type: string}
+            message: {type: string}
+  responses:
+    InvalidRequest:
+      description: The complete batch is invalid and no item was persisted.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorEnvelope'}
+    Unauthenticated:
+      description: The API client token is missing, invalid, expired, or revoked.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorEnvelope'}
+    Forbidden:
+      description: The API client token lacks integrations.publish.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorEnvelope'}
+    RequestTooLarge:
+      description: The encoded request exceeds 1,048,576 bytes.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorEnvelope'}
+    RateLimited:
+      description: Per-client request rate limit exceeded.
+      headers:
+        Retry-After:
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+          description: Seconds to wait before retrying.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorEnvelope'}
+    Unavailable:
+      description: RelayCtl is temporarily unable to persist the batch.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorEnvelope'}

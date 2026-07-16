@@ -1,0 +1,34 @@
+#!/bin/sh
+set -eu
+
+: "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}"
+: "${RELAYCTL_DB_PASSWORD:?RELAYCTL_DB_PASSWORD is required}"
+: "${RELAYCTL_MAINTENANCE_PASSWORD:?RELAYCTL_MAINTENANCE_PASSWORD is required}"
+
+if [ "$POSTGRES_PASSWORD" = "$RELAYCTL_DB_PASSWORD" ] || \
+   [ "$POSTGRES_PASSWORD" = "$RELAYCTL_MAINTENANCE_PASSWORD" ] || \
+   [ "$RELAYCTL_DB_PASSWORD" = "$RELAYCTL_MAINTENANCE_PASSWORD" ]; then
+    echo 'PostgreSQL administrator, application, and maintenance passwords must be distinct.' >&2
+    exit 1
+fi
+
+export RELAYCTL_DB_PASSWORD RELAYCTL_MAINTENANCE_PASSWORD
+psql --no-psqlrc --set=ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<'EOSQL'
+\getenv relayctl_password RELAYCTL_DB_PASSWORD
+\getenv maintenance_password RELAYCTL_MAINTENANCE_PASSWORD
+
+CREATE ROLE relayctl
+    LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION
+    PASSWORD :'relayctl_password';
+CREATE ROLE relayctl_maintenance
+    LOGIN NOSUPERUSER CREATEDB NOCREATEROLE NOREPLICATION
+    PASSWORD :'maintenance_password';
+GRANT relayctl TO relayctl_maintenance;
+
+ALTER DATABASE relayctl OWNER TO relayctl;
+REVOKE ALL ON DATABASE relayctl FROM PUBLIC;
+GRANT CONNECT, TEMPORARY ON DATABASE relayctl TO relayctl;
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+GRANT ALL ON SCHEMA public TO relayctl;
+EOSQL
+unset RELAYCTL_DB_PASSWORD RELAYCTL_MAINTENANCE_PASSWORD
