@@ -108,7 +108,7 @@ jobs:
           else
             tar -C stage -czf "release/${package}.tar.gz" "${package}"
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: binary-${{ matrix.goos }}-${{ matrix.goarch }}
           path: release/*
@@ -141,7 +141,7 @@ jobs:
           cp docs/deployment.md docs/deployment.zh-CN.md "stage/${package}/docs/"
           tar -C stage -czf "release/${package}.tar.gz" "${package}"
           (cd stage && zip -9 -r "../release/${package}.zip" "${package}")
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: web-assets
           path: release/*
